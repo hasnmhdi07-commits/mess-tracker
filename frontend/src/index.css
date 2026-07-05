@@ -191,10 +191,12 @@ button {
 .card-row.summary-cards {
   width: 100%;
   max-width: 912px; /* matches .page content area (960px - 48px padding) */
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
-.card-row.summary-cards > .stat-card { flex: 1 1 0; min-width: 0; }
-
+.card-row.summary-cards > .stat-card {
+  flex: 1 1 220px;
+  min-width: 220px;
+}
 /* Expenses page two-column layout: picker + tabs + entry form on
    the left, recent house-wide expenses on the right. Stacks on
    narrow viewports so the form stays usable on phones. */
@@ -383,10 +385,11 @@ button {
 
 /* Centered wrapper so the marquee lines up edge-to-edge with the
    .page content area (and the summary cards beneath it) instead of
-   bleeding full viewport width. */
+   bleeding full viewport width. Adds a small top gap so the banner
+   doesn't stick to the navbar on narrow viewports. */
 .cleaning-marquee-wrap {
   max-width: 960px;
-  margin: 0 auto 20px;
+  margin: 24px auto 20px; /* increased top gap */
   padding: 0 24px;
 }
 /* Cleaning-turn marquee. Pure CSS — no library. Two copies of the

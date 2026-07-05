@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import api from '../api/client';
+import { useAuth } from '../context/AuthContext';
 
 export default function AdminMembers() {
+  const { refreshMembers } = useAuth();
   const [members, setMembers] = useState([]);
   // Members are added with just a name now — admin can optionally
   // attach an email/phone/password if they want to give that person
@@ -50,6 +52,7 @@ export default function AdminMembers() {
       setRole('member');
       setShowLoginFields(false);
       loadMembers();
+      refreshMembers();
     } catch (err) {
       const detail = err.response?.data?.error || err.response?.data?.message;
       setError(detail ? `${detail} (status ${err.response?.status || '?'})` : `Could not add member: ${err.message}`);
@@ -62,6 +65,7 @@ export default function AdminMembers() {
     try {
       await api.delete(`/users/${id}`);
       loadMembers();
+      refreshMembers();
     } catch (err) {
       setError(err.response?.data?.error || 'Could not remove member');
     }

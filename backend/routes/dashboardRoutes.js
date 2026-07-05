@@ -49,18 +49,27 @@ router.get('/cleaning-status', async (req, res) => {
     .sort({ lastCleanedAt: 1, _id: 1 })
     .select('_id name lastCleanedAt');
 
+  const nextTask = await CleaningTask.findOne({
+    status: { $in: ['scheduled', 'notified'] }
+  })
+    .sort({ scheduledDate: 1 })
+    .populate('assignedTo', 'name')
+    .lean();
+
+  const nextTaskInfo = nextTask && nextTask.assignedTo ? {
+    id: nextTask._id.toString(),
+    scheduledDate: nextTask.scheduledDate,
+    status: nextTask.status,
+    headsupName: nextTask.assignedTo.name,
+    assignedToName: nextTask.assignedTo.name
+  } : null;
+
   // No `for` and no JWT: surface a generic "who's on next" banner so
   // guests landing on the dashboard still see a useful alert instead
   // of a dead marquee. Picks the earliest-scheduled task across the
   // whole rotation.
   if (!meId) {
-    const nextTask = await CleaningTask.findOne({
-      status: { $in: ['scheduled', 'notified'] }
-    })
-      .sort({ scheduledDate: 1 })
-      .populate('assignedTo', 'name')
-      .lean();
-    if (!nextTask || !nextTask.assignedTo) {
+    if (!nextTaskInfo) {
       return res.json({
         myTask: null,
         isMyTurn: false,
@@ -68,23 +77,22 @@ router.get('/cleaning-status', async (req, res) => {
         daysUntilDue: null,
         nextMembers: [],
         previousMember: null,
-        rotationSize: members.length
+        rotationSize: members.length,
+        headsupName: null,
+        nextTaskDate: null
       });
     }
     const now = new Date();
-    const scheduled = new Date(nextTask.scheduledDate);
+    const scheduled = new Date(nextTaskInfo.scheduledDate);
     const ms = scheduled.getTime() - now.getTime();
     const daysUntilDue = Math.ceil(ms / (1000 * 60 * 60 * 24));
-    // Long horizon so the marquee keeps showing the next-up task even
-    // when it's still days/weeks out — the dashboard renders three
-    // distinct messages ("X days later", "tomorrow", "today") off of
-    // daysUntilDue.
     const headsup = daysUntilDue >= 0 && daysUntilDue <= ROTATION_HORIZON_DAYS;
     return res.json({
       myTask: {
-        id: nextTask._id.toString(),
-        scheduledDate: nextTask.scheduledDate,
-        status: nextTask.status
+        id: nextTaskInfo.id,
+        scheduledDate: nextTaskInfo.scheduledDate,
+        status: nextTaskInfo.status,
+        assignedToName: nextTaskInfo.assignedToName
       },
       isMyTurn: scheduled <= now,
       headsup: headsup && scheduled > now,
@@ -92,8 +100,8 @@ router.get('/cleaning-status', async (req, res) => {
       nextMembers: [],
       previousMember: null,
       rotationSize: members.length,
-      // Extra context the dashboard renders for the no-pick case.
-      headsupName: nextTask.assignedTo.name
+      headsupName: nextTaskInfo.headsupName,
+      nextTaskDate: nextTaskInfo.scheduledDate
     });
   }
 
@@ -123,40 +131,50 @@ router.get('/cleaning-status', async (req, res) => {
      (['scheduled', 'notified', 'rejected'].includes(myTask.status) &&
       scheduled <= now));
 
-  const headsup =
-    !!myTask &&
-    !isMyTurn &&
-    myTask.status === 'scheduled' &&
-    daysUntilDue !== null &&
-    daysUntilDue > 0 &&
-    daysUntilDue <= HEADSUP_DAYS;
+  const useHouseNext = !isMyTurn && !!nextTaskInfo;
 
-  const nextMembers = members
-    .slice(myIdx + 1)
-    .map((m) => ({ id: m._id.toString(), name: m.name }));
+  const responseTask = useHouseNext
+    ? {
+        id: nextTaskInfo.id,
+        scheduledDate: nextTaskInfo.scheduledDate,
+        status: nextTaskInfo.status,
+        assignedToName: nextTaskInfo.assignedToName
+      }
+    : myTask ? {
+        id: myTask._id.toString(),
+        scheduledDate: myTask.scheduledDate,
+        status: myTask.status,
+        assignedToName: myTask.assignedTo?.name || null
+      } : null;
 
-  const previousMember = myIdx > 0
-    ? { id: members[myIdx - 1]._id.toString(), name: members[myIdx - 1].name }
-    : null;
+  const responseIsMyTurn = useHouseNext ? false : isMyTurn;
+
+  const responseHeadsup = useHouseNext
+    ? true
+    : (!!myTask && !isMyTurn && myTask.status === 'scheduled' && daysUntilDue !== null && daysUntilDue > 0 && daysUntilDue <= HEADSUP_DAYS);
+
+  const responseDaysUntilDue = useHouseNext
+    ? Math.ceil((new Date(nextTaskInfo.scheduledDate).getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+    : daysUntilDue;
+
+  const nextMembers = useHouseNext
+    ? []
+    : members.slice(myIdx + 1).map((m) => ({ id: m._id.toString(), name: m.name }));
+
+  const previousMember = useHouseNext
+    ? null
+    : (myIdx > 0 ? { id: members[myIdx - 1]._id.toString(), name: members[myIdx - 1].name } : null);
 
   res.json({
-    myTask: myTask
-      ? {
-          id: myTask._id.toString(),
-          scheduledDate: myTask.scheduledDate,
-          status: myTask.status
-        }
-      : null,
-    isMyTurn,
-    headsup,
-    daysUntilDue,
+    myTask: responseTask,
+    isMyTurn: responseIsMyTurn,
+    headsup: responseHeadsup,
+    daysUntilDue: responseDaysUntilDue,
     nextMembers,
     previousMember,
     rotationSize: members.length,
-    // Name of whoever owns the current task so the global banner
-    // can render "It's X's turn" even when the picker is someone
-    // else. Mirrors `headsupName` from the no-viewer fallback above.
-    headsupName: myTask?.assignedTo?.name || null
+    headsupName: nextTaskInfo?.headsupName || myTask?.assignedTo?.name || null,
+    nextTaskDate: nextTaskInfo?.scheduledDate || null
   });
 });
 

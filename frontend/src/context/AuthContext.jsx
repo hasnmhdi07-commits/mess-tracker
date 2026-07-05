@@ -50,18 +50,23 @@ export function AuthProvider({ children }) {
     refreshMembers();
   }, [refreshMembers]);
 
+  useEffect(() => {
+    if (!admin && !pickedMemberId && members.length > 0 && !membersLoading) {
+      const firstMemberId = members[0]?._id;
+      if (firstMemberId) {
+        localStorage.setItem(LS_PICKED_ID, firstMemberId);
+        setPickedMemberId(firstMemberId);
+      }
+    }
+  }, [admin, members, membersLoading, pickedMemberId]);
+
   // Global cleaning-status poll. Mirrors the Dashboard's previous
   // behaviour but lives in the provider so the alert can be rendered
   // anywhere in the tree (Dashboard, Meals, Expenses, …).
   useEffect(() => {
     let cancelled = false;
     async function tick() {
-      const viewerId = pickedMemberId && !pickedMemberId.startsWith('admin:')
-        ? pickedMemberId
-        : null;
-      const qs = viewerId
-        ? `for=${encodeURIComponent(viewerId)}`
-        : (admin ? 'asAdmin=1' : '');
+      const qs = admin ? 'asAdmin=1' : '';
       try {
         const res = await api.get(`/cleaning-status${qs ? `?${qs}` : ''}`);
         if (!cancelled) setCleaning(res.data);
@@ -72,7 +77,7 @@ export function AuthProvider({ children }) {
     tick();
     const id = setInterval(tick, 15000);
     return () => { cancelled = true; clearInterval(id); };
-  }, [pickedMemberId, admin]);
+  }, [admin]);
 
   async function login(email, password) {
     const { data } = await api.post('/auth/login', { email, password });

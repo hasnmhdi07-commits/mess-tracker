@@ -25,18 +25,15 @@ function dueLabel(daysUntilDue) {
  * to remind about.
  */
 export default function CleaningAlertBanner() {
-  const { cleaning, pickedMemberId, admin, isAdmin, members } = useAuth();
+  const { cleaning, admin, isAdmin, members } = useAuth();
 
-  const viewerId = pickedMemberId && pickedMemberId.startsWith('admin:')
-    ? pickedMemberId.slice('admin:'.length)
-    : pickedMemberId;
-
-  const viewerName = useMemo(() => {
-    if (!viewerId) return '';
-    if (admin && viewerId === admin._id) return admin.name;
-    const m = (members || []).find((mm) => mm._id === viewerId);
-    return m ? m.name : '';
-  }, [viewerId, admin, members]);
+  const assignedName = useMemo(() => {
+    if (!cleaning?.myTask) return '';
+    return cleaning.myTask.assignedToName
+      || cleaning.headsupName
+      || (members.find((m) => String(m._id) === String(cleaning.myTask.assignedTo))?.name)
+      || '';
+  }, [cleaning, members]);
 
   // Always show the banner for any viewer as long as the backend
   // returned a task. Otherwise we have nothing to report — let the
@@ -46,52 +43,45 @@ export default function CleaningAlertBanner() {
     return null;
   }
 
-  // Pick whichever name the backend already gave us. `headsupName`
-  // is the global-next-up name from the no-viewer fallback; for the
-  // viewer-scoped path we look it up on the roster from the assigned
-  // task by id, falling back to a generic label.
-  const headsupName = cleaning.headsupName
-    || (members.find((m) => String(m._id) === String(cleaning.myTask.assignedTo))?.name)
+  // Prefer the task's explicit assigned-to name supplied by the
+  // backend. Fallback to the `headsupName` field if present, then
+  // to a roster lookup for backward compatibility.
+  const headsupName = cleaning.myTask?.assignedToName
+    || cleaning.headsupName
+    || (members.find((m) => String(m._id) === String(cleaning.myTask?.assignedTo))?.name)
     || 'Someone';
 
   const tone = cleaning.isMyTurn
     ? (cleaning.myTask.status || 'due')
     : 'headsup';
 
-  const scheduledDate = cleaning.myTask.scheduledDate;
-  const dateText = scheduledDate ? `(${new Date(scheduledDate).toLocaleDateString()})` : '';
+  const nextTaskDate = cleaning.nextTaskDate ? new Date(cleaning.nextTaskDate) : null;
+  const dateText = nextTaskDate ? `on ${nextTaskDate.toLocaleDateString()}` : '';
+  const firstName = headsupName.split(' ')[0];
+  const pendingSuffix = cleaning.myTask.status === 'pending_review'
+    ? ' — awaiting admin approval'
+    : '';
 
   let body;
-  if (cleaning.isMyTurn && viewerName) {
-    // Viewer is the one whose turn it is today.
+  if (cleaning.isMyTurn) {
     const nextText = cleaning.nextMembers.length > 0
       ? ` · Next up: ${cleaning.nextMembers.map((m) => m.name).join(', ')}`
       : '';
-    const pendingSuffix = cleaning.myTask.status === 'pending_review'
-      ? ' — awaiting admin approval'
-      : '';
     body = (
       <>
-        🧹 It's {viewerName.split(' ')[0]}'s turn to clean the toilet today
+        🧹 It's {headsupName.split(' ')[0]}'s turn to clean the toilet today
         {pendingSuffix}
         {nextText}
         {' '}· Mark it done on the Cleaning page
       </>
     );
   } else {
-    // Global, viewer-agnostic alert. Shows for EVERY picker — even
-    // someone whose turn it isn't — so the next-up reminder reaches
-    // the whole house instead of only the assignee.
-    const firstName = headsupName.split(' ')[0];
     const nextText = cleaning.nextMembers.length > 0
-      ? ` · Next up: ${cleaning.nextMembers.map((m) => m.name).join(', ')}`
-      : '';
-    const pendingSuffix = cleaning.myTask.status === 'pending_review'
-      ? ' — awaiting admin approval'
+      ? ` · After that: ${cleaning.nextMembers.map((m) => m.name).join(', ')}`
       : '';
     body = (
       <>
-        🧹 It's {firstName}'s turn to clean the toilet today{pendingSuffix}
+        🧹 Next up: {firstName} {dateText}{pendingSuffix}
         {nextText}
         {' '}· Mark it done on the Cleaning page
       </>
